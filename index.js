@@ -21,6 +21,16 @@ const client = new MongoClient(uri, {
 
 async function run() {
   try {
+    const eventCollection = client.db("actifyDB").collection("events");
+
+    //event related api
+    app.post("/events", async (req, res) => {
+      const newEvent = req.body;
+      console.log(newEvent);
+      const result = await eventCollection.insertOne(newEvent);
+      res.send(result);
+    });
+
     // Send a ping to confirm a successful connection
     await client.db("admin").command({ ping: 1 });
     console.log(
