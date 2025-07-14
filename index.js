@@ -64,7 +64,6 @@ async function run() {
       res.send(event);
     });
 
-    //joined event api
     app.post("/joined-events", async (req, res) => {
       const { eventId, userEmail } = req.body;
 
@@ -97,6 +96,21 @@ async function run() {
         res
           .status(500)
           .send({ message: "Failed to fetch joined events", error });
+      }
+    });
+
+    app.get("/manage/events", async (req, res) => {
+      const email = req.query.email;
+
+      try {
+        const events = await eventCollection
+          .find({ email })
+          .sort({ date: 1 })
+          .toArray();
+
+        res.send(events);
+      } catch (err) {
+        res.status(500).send({ message: "Something went wrong", error: err });
       }
     });
 
