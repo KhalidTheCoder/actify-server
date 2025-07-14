@@ -85,6 +85,21 @@ async function run() {
       }
     });
 
+    app.get("/joined-events", async (req, res) => {
+      const userEmail = req.query.email;
+      try {
+        const events = await joinedEventsCollection
+          .find({ userEmail })
+          .sort({ joinedAt: 1 })
+          .toArray();
+        res.send(events);
+      } catch (error) {
+        res
+          .status(500)
+          .send({ message: "Failed to fetch joined events", error });
+      }
+    });
+
     // Send a ping to confirm a successful connection
     await client.db("admin").command({ ping: 1 });
     console.log(
