@@ -1,9 +1,17 @@
 const express = require("express");
 const cors = require("cors");
-const { MongoClient, ServerApiVersion } = require("mongodb");
+const { MongoClient, ServerApiVersion, ObjectId } = require("mongodb");
 const app = express();
 const port = process.env.PORT || 3000;
 require("dotenv").config();
+
+var admin = require("firebase-admin");
+
+var serviceAccount = require("./actify-firebase-key.json");
+
+admin.initializeApp({
+  credential: admin.credential.cert(serviceAccount),
+});
 
 app.use(cors());
 app.use(express.json());
@@ -22,14 +30,40 @@ const client = new MongoClient(uri, {
 async function run() {
   try {
     const eventCollection = client.db("actifyDB").collection("events");
+    const joinedEventsCollection = client.db("actifyDB").collection("joinedEvents");
 
     //event related api
     app.post("/events", async (req, res) => {
       const newEvent = req.body;
-      console.log(newEvent);
       const result = await eventCollection.insertOne(newEvent);
       res.send(result);
     });
+
+    app.get("/events/upcoming", async (req, res) => {
+      const today = new Date();
+
+      try {
+        const events = await eventCollection
+          .find({
+            date: { $gte: today.toISOString().split("T")[0] },
+          })
+          .sort({ date: 1 })
+          .toArray();
+
+        res.send(events);
+      } catch (error) {
+        res.status(500).send({ message: "Error fetching events", error });
+      }
+    });
+
+    app.get("/events/:id", async (req, res) => {
+      const id = req.params.id;
+      const event = await eventCollection.findOne({ _id: new ObjectId(id) });
+      res.send(event);
+    });
+
+    //joined event api 
+    
 
     // Send a ping to confirm a successful connection
     await client.db("admin").command({ ping: 1 });
