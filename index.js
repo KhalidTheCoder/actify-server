@@ -30,7 +30,9 @@ const client = new MongoClient(uri, {
 async function run() {
   try {
     const eventCollection = client.db("actifyDB").collection("events");
-    const joinedEventsCollection = client.db("actifyDB").collection("joinedEvents");
+    const joinedEventsCollection = client
+      .db("actifyDB")
+      .collection("joinedEvents");
 
     //event related api
     app.post("/events", async (req, res) => {
@@ -62,8 +64,26 @@ async function run() {
       res.send(event);
     });
 
-    //joined event api 
-    
+    //joined event api
+    app.post("/joined-events", async (req, res) => {
+      const { eventId, userEmail } = req.body;
+
+      try {
+        const alreadyJoined = await joinedEventsCollection.findOne({
+          eventId,
+          userEmail,
+        });
+
+        if (alreadyJoined) {
+          return res.status(409).send({ message: "Already joined." });
+        }
+
+        const result = await joinedEventsCollection.insertOne(req.body);
+        res.send({ message: "Joined successfully!", result });
+      } catch (err) {
+        res.status(500).send({ message: "Something went wrong." });
+      }
+    });
 
     // Send a ping to confirm a successful connection
     await client.db("admin").command({ ping: 1 });
