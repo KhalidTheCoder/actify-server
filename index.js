@@ -7,11 +7,33 @@ require("dotenv").config();
 
 var admin = require("firebase-admin");
 
-var serviceAccount = require("./actify-firebase-key.json");
+const decoded = Buffer.from(process.env.FB_SERVICE_KEY, "base64").toString(
+  "utf8"
+);
+
+var serviceAccount = JSON.parse(decoded);
 
 admin.initializeApp({
   credential: admin.credential.cert(serviceAccount),
 });
+
+const verifyFirebaseToken = async (req, res, next) => {
+  const authHeader = req.headers.authorization;
+  if (!authHeader?.startsWith("Bearer ")) {
+    return res.status(401).send({ message: "Unauthorized: No token" });
+  }
+
+  const token = authHeader.split(" ")[1];
+
+  try {
+    const decodedUser = await admin.auth().verifyIdToken(token);
+
+    req.user = decodedUser;
+    next();
+  } catch (error) {
+    res.status(403).send({ message: "Forbidden: Invalid token" });
+  }
+};
 
 app.use(cors());
 app.use(express.json());
@@ -35,102 +57,118 @@ async function run() {
       .collection("joinedEvents");
 
     //event related api
-    app.post("/events", async (req, res) => {
+    app.post("/events", verifyFirebaseToken, async (req, res) => {
+      if (!req.user?.email) {
+        return res
+          .status(403)
+          .send({ message: "User email not found in token" });
+      }
+
       const newEvent = req.body;
+      newEvent.email = req.user.email;
       const result = await eventCollection.insertOne(newEvent);
       res.send(result);
     });
 
     app.get("/events/upcoming", async (req, res) => {
-      const today = new Date();
+      const today = new Date().toISOString().split("T")[0];
+      const { type, search } = req.query;
 
-      try {
-        const events = await eventCollection
-          .find({
-            date: { $gte: today.toISOString().split("T")[0] },
-          })
-          .sort({ date: 1 })
-          .toArray();
+      const filter = {
+        date: { $gte: today },
+      };
 
-        res.send(events);
-      } catch (error) {
-        res.status(500).send({ message: "Error fetching events", error });
+      if (type && type !== "All") {
+        filter["event-type"] = type;
       }
+
+      if (search) {
+        filter.title = { $regex: search, $options: "i" };
+      }
+
+      const events = await eventCollection
+        .find(filter)
+        .sort({ date: 1 })
+        .toArray();
+
+      res.send(events);
     });
 
-    app.get("/events/:id", async (req, res) => {
+    app.get("/events/:id", verifyFirebaseToken, async (req, res) => {
       const id = req.params.id;
       const event = await eventCollection.findOne({ _id: new ObjectId(id) });
       res.send(event);
     });
 
-    app.post("/joined-events", async (req, res) => {
+    app.post("/joined-events", verifyFirebaseToken, async (req, res) => {
       const { eventId, userEmail } = req.body;
 
-      try {
-        const alreadyJoined = await joinedEventsCollection.findOne({
-          eventId,
-          userEmail,
-        });
-
-        if (alreadyJoined) {
-          return res.status(409).send({ message: "Already joined." });
-        }
-
-        const result = await joinedEventsCollection.insertOne(req.body);
-        res.send({ message: "Joined successfully!", result });
-      } catch (err) {
-        res.status(500).send({ message: "Something went wrong." });
+      if (userEmail !== req.user.email) {
+        return res
+          .status(403)
+          .send({ message: "Unauthorized: Email mismatch" });
       }
+
+      const alreadyJoined = await joinedEventsCollection.findOne({
+        eventId,
+        userEmail,
+      });
+
+      if (alreadyJoined) {
+        return res.status(409).send({ message: "Already joined." });
+      }
+
+      const result = await joinedEventsCollection.insertOne(req.body);
+      res.send({ message: "Joined successfully!", result });
     });
 
-    app.get("/joined-events", async (req, res) => {
-      const userEmail = req.query.email;
-      try {
-        const events = await joinedEventsCollection
-          .find({ userEmail })
-          .sort({ joinedAt: 1 })
-          .toArray();
-        res.send(events);
-      } catch (error) {
-        res
-          .status(500)
-          .send({ message: "Failed to fetch joined events", error });
-      }
+    app.get("/joined-events", verifyFirebaseToken, async (req, res) => {
+      const userEmail = req.user.email;
+
+      const events = await joinedEventsCollection
+        .find({ userEmail })
+        .sort({ joinedAt: 1 })
+        .toArray();
+      res.send(events);
     });
 
-    app.get("/manage/events", async (req, res) => {
-      const email = req.query.email;
+    app.get("/manage/events", verifyFirebaseToken, async (req, res) => {
+      const email = req.user.email;
 
-      try {
-        const events = await eventCollection
-          .find({ email })
-          .sort({ date: 1 })
-          .toArray();
+      const events = await eventCollection
+        .find({ email })
+        .sort({ date: 1 })
+        .toArray();
 
-        res.send(events);
-      } catch (err) {
-        res.status(500).send({ message: "Something went wrong", error: err });
-      }
+      res.send(events);
     });
 
-    app.put("/events/:id", async (req, res) => {
+    app.put("/events/:id", verifyFirebaseToken, async (req, res) => {
       const id = req.params.id;
       const updatedData = req.body;
 
       try {
+        const event = await eventCollection.findOne({ _id: new ObjectId(id) });
+
+        if (!event) {
+          return res.status(404).send({ message: "Event not found." });
+        }
+
+        if (event.email !== req.user.email) {
+          return res
+            .status(403)
+            .send({ message: "You can only update your own events." });
+        }
+
         const result = await eventCollection.updateOne(
           { _id: new ObjectId(id) },
           { $set: updatedData }
         );
 
-        if (result.matchedCount === 0) {
-          return res.status(404).send({ message: "Event not found." });
-        }
-
         res.send({ message: "Event updated successfully.", result });
       } catch (error) {
-        res.status(500).send({ message: "Failed to update event", error });
+        console.error("Error updating event:", error);
+        res.status(500).send({ message: "Internal server error." });
       }
     });
 
