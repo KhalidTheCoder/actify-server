@@ -94,7 +94,7 @@ async function run() {
       res.send(events);
     });
 
-    app.get("/events/:id", verifyFirebaseToken, async (req, res) => {
+    app.get("/events/:id", async (req, res) => {
       const id = req.params.id;
       const event = await eventCollection.findOne({ _id: new ObjectId(id) });
       res.send(event);
