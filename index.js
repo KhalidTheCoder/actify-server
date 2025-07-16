@@ -134,7 +134,7 @@ async function run() {
 
       const events = await joinedEventsCollection
         .find({ userEmail })
-        .sort({ joinedAt: 1 })
+        .sort({ date: 1 })
         .toArray();
       res.send(events);
     });
