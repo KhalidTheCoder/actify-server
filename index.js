@@ -55,6 +55,13 @@ async function run() {
     const joinedEventsCollection = client
       .db("actifyDB")
       .collection("joinedEvents");
+    const newsletterCollection = client.db("actifyDB").collection("newsLetter");
+
+    app.post("/newsletter", async (req, res) => {
+      const newsLetterEmail = req.body;
+      const result = await newsletterCollection.insertOne(newsLetterEmail);
+      res.send(result);
+    });
 
     //event related api
     app.post("/events", verifyFirebaseToken, async (req, res) => {
